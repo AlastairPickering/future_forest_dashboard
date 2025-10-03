@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FIA group profile</title>
+<style>
+  :root { --ink:#333; --muted:#6b7280; --grid:#e2e5ea; --grid0:#aeb4bf; --blue:#377dff; --amber:#f7c918; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 16px; color: var(--ink); }
+  .controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom: 12px; }
+  label { font-size: 14px; }
+  select { padding: 6px 8px; }
+  h2 { margin: 16px 0 8px; font-size: 18px; }
+  .note { color: var(--muted); font-size: 12px; }
+  #climate-profile { margin-bottom: 20px; }
+  #radar-wrap { display:flex; justify-content:center; }
+</style>
+</head>
+<body>
+  <div class="controls">
+    <label>Scenario
+      <select id="scenario">
+        <option value="current">current</option>
+        <option value="ssp126">ssp126</option>
+        <option value="ssp370">ssp370</option>
+        <option value="ssp585">ssp585</option>
+      </select>
+    </label>
+    <label>FIA group
+      <select id="groupfilter"></select>
+    </label>
+    <span class="note">Cohort = plots belonging to the group in the selected scenario.</span>
+  </div>
+
+  <h2>Climate profile</h2>
+  <div id="climate-profile"></div>
+
+  <h2>Trait profile</h2>
+  <div id="radar-wrap"><div id="radar"></div></div>
+
+<script>
+/* --------------------- loaders --------------------- */
+async function loadJSON(u){ const r=await fetch(u,{cache:"no-store"}); if(!r.ok) throw new Error(u); return r.json(); }
+async function loadScalerCSV(url){
+  const r=await fetch(url,{cache:"no-store"}); if(!r.ok) throw new Error(url);
+  const text=await r.text(); const lines=text.trim().split(/\r?\n/);
+  const hdr=lines.shift().split(",").map(s=>s.trim());
+  const iTrait=hdr.indexOf("trait"), iMu=hdr.indexOf("mu"), iSig=hdr.indexOf("sigma"); const out={};
+  for (const ln of lines){ if(!ln) continue; const p=ln.split(",");
+    const t=p[iTrait]?.trim(); const mu=Number(p[iMu]); const si=Number(p[iSig]);
+    if (t && Number.isFinite(mu) && Number.isFinite(si)) out[t]={mu:mu,sigma:si}; }
+  return out;
+}
+async function getScenarioData(scen){
+  const gj = await loadJSON(`/data/geojson/${scen}.geojson`);
+  const keys = gj.features?.length ? Object.keys(gj.features[0].properties || {}) : [];
+  return { gj, keys };
+}
+
+/* --------------------- helpers --------------------- */
+const $ = sel => document.querySelector(sel);
+const clamp = (x,lo,hi) => Math.max(lo, Math.min(hi, x));
+const toZ = (raw,mu,sigma) => (raw - mu) / (sigma || 1e-9);
+const quantiles = arr => {
+  const v = arr.filter(Number.isFinite).slice().sort((a,b)=>a-b);
+  const n=v.length; if(!n) return { p25:NaN,p50:NaN,p75:NaN };
+  const at = p => v[Math.min(n-1, Math.max(0, Math.round(p*(n-1))))];
+  return { p25: at(0.25), p50: at(0.50), p75: at(0.75) };
+};
+const escapeHtml = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------------- climate variables ---------------- */
+const CLIMATE_VARS = [
+  "CHELSA_bio1","CHELSA_bio7","CHELSA_bio9","CHELSA_bio11",
+  "CHELSA_bio12","CHELSA_bio15","CHELSA_bio17","CHELSA_bio19"
+];
+const CLIMATE_LABELS = {
+  CHELSA_bio1:"Mean temperature",
+  CHELSA_bio7:"Temperature range",
+  CHELSA_bio9:"Mean temperature driest quarter",
+  CHELSA_bio11:"Temperature coldest quarter",
+  CHELSA_bio12:"Precipitation",
+  CHELSA_bio15:"Precipitation seasonality",
+  CHELSA_bio17:"Precipitation driest quarter",
+  CHELSA_bio19:"Precipitation coldest quarter"
+};
+function pickFieldKey(keys, base, scenario){
+  if (keys.includes(base)) return base;
+  const cands = keys.filter(k => k.startsWith(base + "_"));
+  if (!cands.length) return null;
+  const has1981 = k => /1981-2010/i.test(k);
+  const hasScen = k => new RegExp(scenario, "i").test(k);
+  if (scenario === "current") return (cands.find(has1981) || cands.sort((a,b)=>a.length-b.length)[0]);
+  const fut = cands.filter(k => !has1981(k));
+  return (fut.find(hasScen) || fut.sort((a,b)=>a.length-b.length)[0] || null);
+}
+
+/* -------- cohort and indices (standalone) --------- */
+const pidIndexByScenario = new Map();
+const pidSetByScenarioGroup = new Map();
+async function pidIndex(scen){
+  const c=pidIndexByScenario.get(scen); if (c) return c;
+  const { gj } = await getScenarioData(scen); const m=new Map();
+  for (const f of gj.features){ const pid=String(f.properties?.pid); if (pid) m.set(pid, f); }
+  pidIndexByScenario.set(scen,m); return m;
+}
+async function groupPidSet(scen, groupKey){
+  const key = `${scen}::${groupKey}`; const c=pidSetByScenarioGroup.get(key); if (c) return c;
+  const { gj } = await getScenarioData(scen); const s=new Set();
+  for (const f of gj.features){ if (String(f.properties?.FIA_group)===groupKey) { const pid=String(f.properties?.pid); if (pid) s.add(pid); } }
+  pidSetByScenarioGroup.set(key,s); return s;
+}
+async function resolveCohortPids(scenario, groupKey){ return groupPidSet(scenario, groupKey); }
+
+/* --------------- climate dumbbells ---------------- */
+async function climateStatsForCohort({scenario, groupKey}) {
+  const pids = await resolveCohortPids(scenario, groupKey);
+  const cur = await getScenarioData("current");
+  const fut = await getScenarioData(scenario);
+  const curIdx = new Map(cur.gj.features.map(f => [String(f.properties?.pid), f]));
+  const futIdx = new Map(fut.gj.features.map(f => [String(f.properties?.pid), f]));
+  const out = [];
+  for (const v of CLIMATE_VARS) {
+    const kCur = pickFieldKey(cur.keys, v, "current");
+    const kFut = pickFieldKey(fut.keys, v, scenario);
+    if (!kCur || !kFut) { out.push({var:v, ok:false}); continue; }
+    const valsCur = [], valsFut = [];
+    for (const pid of pids) {
+      const f0 = curIdx.get(pid), f1 = futIdx.get(pid);
+      if (!f0 || !f1) continue;
+      const a = Number(f0.properties?.[kCur]);
+      const b = Number(f1.properties?.[kFut]);
+      if (Number.isFinite(a)) valsCur.push(a);
+      if (Number.isFinite(b)) valsFut.push(b);
+    }
+    const qc = quantiles(valsCur), qf = quantiles(valsFut);
+    out.push({ var: v, label: CLIMATE_LABELS[v] || v, cur: qc, fut: qf, ok:true });
+  }
+  return out;
+}
+function renderClimateDumbbells(container, stats) {
+  const rows = stats.filter(s=>s.ok);
+  const W = Math.min(1400, Math.max(900, window.innerWidth - 48));
+  const H = rows.length * 34 + 40;
+  const padL = 240, padR = 24, padT = 12, padB = 16;
+
+  const mins = rows.flatMap(r=>[r.cur.p25,r.cur.p75,r.fut.p25,r.fut.p75,r.cur.p50,r.fut.p50]).filter(Number.isFinite);
+  const maxs = mins.slice();
+  const lo = Math.min(...mins), hi = Math.max(...maxs);
+  const x = v => padL + (W - padL - padR) * ((v - lo) / (hi - lo || 1));
+
+  const parts = [];
+  parts.push(`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`);
+  parts.push(`<style>
+    .lab{font:13px system-ui,sans-serif;fill:var(--ink)}
+    .axis{stroke:#e5e7eb;stroke-width:1}
+    .iqr{stroke:#9ca3af;stroke-width:6;stroke-linecap:round;opacity:.7}
+    .dot0{fill:var(--blue)}.dot1{fill:var(--amber)}
+  </style>`);
+  for (let i=0;i<=4;i++){
+    const t = lo + i*(hi-lo)/4, gx = x(t);
+    parts.push(`<line x1="${gx}" x2="${gx}" y1="${padT}" y2="${H-padB}" class="axis"/>`);
+  }
+  rows.forEach((r, i) => {
+    const y = padT + i*34 + 14;
+    parts.push(`<text x="${padL-12}" y="${y+4}" text-anchor="end" class="lab">${escapeHtml(r.label)}</text>`);
+    parts.push(`<line x1="${x(r.cur.p25)}" x2="${x(r.cur.p75)}" y1="${y-4}" y2="${y-4}" class="iqr"/>`);
+    parts.push(`<line x1="${x(r.fut.p25)}" x2="${x(r.fut.p75)}" y1="${y+4}" y2="${y+4}" class="iqr"/>`);
+    parts.push(`<line x1="${x(r.cur.p50)}" x2="${x(r.fut.p50)}" y1="${y}" y2="${y}" stroke="#bbb" stroke-width="1.5"/>`);
+    parts.push(`<circle cx="${x(r.cur.p50)}" cy="${y}" r="4" class="dot0"/>`);
+    parts.push(`<circle cx="${x(r.fut.p50)}" cy="${y}" r="4" class="dot1"/>`);
+  });
+  parts.push(`</svg>`);
+  container.innerHTML = parts.join("");
+}
+
+/* --------------- trait stats & radar --------------- */
+async function traitStatsForCohort({ scenario, groupKey, trait, mu, sigma }){
+  const pids = await resolveCohortPids(scenario, groupKey);
+  const curIdx = await pidIndex("current");
+  const curZ = [];
+  for (const pid of pids){
+    const f = curIdx.get(pid); if (!f) continue;
+    const raw = Number(f.properties?.[trait]);
+    if (Number.isFinite(raw)) curZ.push(clamp(toZ(raw, mu, sigma), -3, 3));
+  }
+  const cq = quantiles(curZ);
+  if (scenario === "current") {
+    return { current: { n: curZ.length, ...cq }, optimal: null };
+  }
+  const futIdx = await pidIndex(scenario);
+  const zKey = `${trait}_z_future`;
+  const optZ = [];
+  for (const pid of pids){
+    const f = futIdx.get(pid); if (!f) continue;
+    const z = Number(f.properties?.[zKey]);
+    if (Number.isFinite(z)) optZ.push(clamp(toZ(z * sigma + mu, mu, sigma), -3, 3));
+  }
+  const oq = quantiles(optZ);
+  return { current: { n: curZ.length, ...cq }, optimal: { n: optZ.length, ...oq } };
+}
+function polar(cx, cy, r, ang){ return { x: cx + r*Math.cos(ang), y: cy + r*Math.sin(ang) }; }
+function ringPath(level, spokes, cx, cy, rMax){
+  const r = ((level + 3) / 6) * rMax; let d=""; const step=(Math.PI*2)/spokes;
+  for (let i=0;i<spokes;i++){ const ang=-Math.PI/2 + i*step; const p=polar(cx,cy,r,ang); d += (i===0?`M ${p.x} ${p.y}`:` L ${p.x} ${p.y}`); }
+  return d + " Z";
+}
+function pathFromValues(vals, cx, cy, rMax){
+  const n=vals.length, step=(Math.PI*2)/n; let d="";
+  for (let i=0;i<n;i++){
+    const raw = vals[i]; const v = clamp(Number.isFinite(raw)?raw:0, -3, 3);
+    const r = ((v + 3) / 6) * rMax; const ang = -Math.PI/2 + i*step; const p=polar(cx,cy,r,ang);
+    d += (i===0?`M ${p.x} ${p.y}`:` L ${p.x} ${p.y}`);
+  }
+  return d + " Z";
+}
+async function renderRadar(container, { scenario, groupKey }) {
+  const scaler = await window.__scaler;
+  if (!scaler || !Object.keys(scaler).length) { container.innerHTML = '<div class="note">Scaler not loaded.</div>'; return; }
+
+  // get cleaned names + desired order from sessionStorage (set in main app)
+  const labelsMap = JSON.parse(sessionStorage.getItem("traitLabels") || "{}");
+  const orderFromMain = JSON.parse(sessionStorage.getItem("traitOrder") || "[]");
+
+  // trait order: prefer orderFromMain (so cleaned names match), else alphabetical
+  const traits = (orderFromMain.length ? orderFromMain : Object.keys(scaler).sort())
+                 .filter(t => scaler[t]); // ensure present in scaler
+
+  // compute stats
+  const stats = [];
+  for (const t of traits){
+    const sc = scaler[t];
+    // eslint-disable-next-line no-await-in-loop
+    const s = await traitStatsForCohort({ scenario, groupKey, trait: t, mu: sc.mu, sigma: sc.sigma });
+    stats.push(s);
+  }
+
+  const curMed = stats.map(s=>s.current.p50);
+  const curP25 = stats.map(s=>s.current.p25), curP75 = stats.map(s=>s.current.p75);
+
+  const hasOptimal = scenario !== "current" && stats.some(s => s.optimal && Number.isFinite(s.optimal.p50));
+  const optMed = hasOptimal ? stats.map(s=>s.optimal ? s.optimal.p50 : 0) : [];
+  const optP25 = hasOptimal ? stats.map(s=>s.optimal ? s.optimal.p25 : 0) : [];
+  const optP75 = hasOptimal ? stats.map(s=>s.optimal ? s.optimal.p75 : 0) : [];
+
+  // huge radar sizing
+  const size = Math.min(1000, Math.max(800, window.innerWidth - 80));
+  const pad  = 140;
+  const cx = size/2, cy = size/2, rMax = size/2 - pad;
+  const spokes = traits.length, step = (Math.PI*2)/spokes;
+
+  const parts = [];
+  parts.push(`<svg id="radar-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="Trait radar (z units)">`);
+  for (const lvl of [-2,-1,0,1,2]){
+    parts.push(`<path d="${ringPath(lvl, spokes, cx, cy, rMax)}" class="${lvl===0?'grid0':'grid'}" />`);
+  }
+  for (let i=0;i<spokes;i++){
+    const ang=-Math.PI/2 + i*step, end=polar(cx,cy,rMax,ang), tick=polar(cx,cy,rMax+18,ang);
+    const align = Math.abs(Math.cos(ang)) < 0.3 ? "middle" : (Math.cos(ang) > 0 ? "start" : "end");
+    const label = labelsMap[traits[i]] || traits[i];
+    parts.push(`<line x1="${cx}" y1="${cy}" x2="${end.x}" y2="${end.y}" class="spoke" />`);
+    parts.push(`<text x="${tick.x}" y="${tick.y}" text-anchor="${align}" class="axis-label">${escapeHtml(label)}</text>`);
+  }
+  // bands & polygons
+  parts.push(`<path d="${pathFromValues(curP75, cx, cy, rMax)}" class="band current" />`);
+  parts.push(`<path d="${pathFromValues(curP25, cx, cy, rMax)}" class="band current" />`);
+  parts.push(`<path d="${pathFromValues(curMed, cx, cy, rMax)}" class="poly current" />`);
+  if (hasOptimal){
+    parts.push(`<path d="${pathFromValues(optP75, cx, cy, rMax)}" class="band optimal" />`);
+    parts.push(`<path d="${pathFromValues(optP25, cx, cy, rMax)}" class="band optimal" />`);
+    parts.push(`<path d="${pathFromValues(optMed, cx, cy, rMax)}" class="poly optimal" />`);
+  }
+  // legend (no optimal for current)
+  parts.push(`
+    <g class="legend" transform="translate(${pad*0.6}, ${size - pad*0.7})">
+      <rect width="14" height="6" class="leg current" y="-4" />
+      <text x="20" y="0">Current</text>
+      ${hasOptimal ? `
+      <rect width="14" height="6" class="leg optimal" y="18" />
+      <text x="20" y="22">Optimal (${escapeHtml(scenario)})</text>` : ``}
+    </g>
+    <style>
+      .grid{fill:none;stroke:var(--grid);stroke-width:1}
+      .grid0{fill:none;stroke:var(--grid0);stroke-width:1.6}
+      .spoke{stroke:var(--grid);stroke-width:1}
+      .axis-label{font:12px system-ui,sans-serif;fill:var(--ink)}
+      .poly.current{fill:rgba(55,125,255,.16);stroke:var(--blue);stroke-width:2.2}
+      .poly.optimal{fill:rgba(247,201,24,.16);stroke:var(--amber);stroke-width:2.2;stroke-dasharray:6 4}
+      .band.current{fill:none;stroke:rgba(55,125,255,.35);stroke-width:1}
+      .band.optimal{fill:none;stroke:rgba(247,201,24,.35);stroke-width:1}
+      .legend text{font:12px system-ui,sans-serif;fill:var(--ink)} .leg.current{fill:var(--blue)} .leg.optimal{fill:var(--amber)}
+    </style>
+  `);
+  parts.push(`</svg>`);
+  container.innerHTML = parts.join("");
+}
+
+/* --------------------- bootstrap --------------------- */
+(async function () {
+  // query params
+  const params = new URLSearchParams(location.search);
+  const scenParam = params.get("scenario") || "current";
+  const groupParam = params.get("group") || "";
+
+  // data
+  window.__scaler = await loadScalerCSV("/lookups/trait_scaler_canonical.csv");
+  const groups = await loadJSON("/lookups/groups.json");
+
+  // controls
+  const scenSel = $("#scenario"); scenSel.value = scenParam;
+  const grpSel = $("#groupfilter"); grpSel.innerHTML = "";
+  Object.keys(groups).forEach(k => { const opt=document.createElement("option"); opt.value=k; opt.textContent=k; grpSel.appendChild(opt); });
+  if (groupParam && groups[groupParam]) grpSel.value = groupParam;
+
+  // draw
+  const climateDiv = $("#climate-profile");
+  const radarDiv   = $("#radar");
+
+  async function redraw() {
+    const scenario = scenSel.value;
+    const groupKey = grpSel.value;
+    const s = await climateStatsForCohort({scenario, groupKey});
+    renderClimateDumbbells(climateDiv, s);
+    await renderRadar(radarDiv, { scenario, groupKey });
+  }
+  await redraw();
+
+  // re-render on change + keep URL in sync
+  function updateURL() {
+    const url = new URL(location.href);
+    url.searchParams.set("scenario", scenSel.value);
+    url.searchParams.set("group", grpSel.value);
+    history.replaceState(null, "", url);
+  }
+  scenSel.addEventListener("change", () => { updateURL(); redraw(); });
+  grpSel.addEventListener("change", () => { updateURL(); redraw(); });
+})();
+</script>
+</body>
+</html>

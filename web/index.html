@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <title>Future Forest Dashboard (MVP)</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@3.6.0/dist/maplibre-gl.css">
+    <style>
+      html, body { height:100%; margin:0 }
+      #map { position:absolute; inset:0 480px 0 0 }
+      #panel { position:absolute; right:0; top:0; bottom:0; width:480px; background:#fff; border-left:1px solid #eee; padding:12px; overflow:auto }
+      .toolbar { position:absolute; left:12px; top:12px; background:#fff; padding:8px 10px; border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.1); display:flex; gap:10px; flex-wrap:wrap }
+      label { margin-right:6px; font-size:14px }
+      select, input[type="checkbox"] { font-size:14px }
+      .swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+      .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size:12px}
+      .legend-block{ margin-top:10px }
+      .gradient{ height:10px; background:#eee; border:1px solid #ddd; }
+      .legend-row{ display:flex; justify-content:space-between; font-size:12px }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <div class="toolbar">
+      <label>Scenario:
+        <select id="scenario">
+          <option selected>current</option>
+          <option>ssp126</option>
+          <option>ssp370</option>
+          <option>ssp585</option>
+        </select>
+      </label>
+
+      <label>Layer:
+        <select id="layer">
+          <option value="group" selected>FIA_group</option>
+          <option value="trait">Trait</option>
+          <option value="climate">Climate</option>
+        </select>
+      </label>
+
+      <label id="groupfilter-wrap" style="display:inline-block">Group:
+        <select id="groupfilter"></select>
+      </label>
+
+      <label id="trait-wrap" style="display:none">Trait:
+        <select id="trait">
+          <option value="wood_density">Wood density</option>
+          <option value="root_depth">Root depth</option>
+          <option value="leaf_n">Leaf N</option>
+          <option value="leaf_p">Leaf P</option>
+          <option value="stem_diameter">Stem diameter</option>
+          <option value="bark_thickness">Bark thickness</option>
+          <option value="seed_dry_mass">Seed dry mass</option>
+          <option value="leaf_k">Leaf K</option>
+          <option value="stomatal_conduct.">Stomatal conductance</option>
+          <option value="leaf_thickness">Leaf thickness</option>
+          <option value="leaf_density">Leaf density</option>
+          <option value="leaf_vcmax">Leaf Vcmax</option>
+          <option value="conduit_diam.">Conduit diameter</option>
+          <option value="crown_diameter">Crown diameter</option>
+          <option value="crown_height">Crown height</option>
+          <option value="tree_height">Tree height</option>
+          <option value="leaf_area">Leaf area</option>
+          <option value="specific_leaf_area">Specific leaf area</option>
+          <option value="myco_association">Mycorrhizal association</option>
+          <option value="shade">Shade tolerance</option>
+          <option value="drought">Drought tolerance</option>
+          <option value="cold">Cold tolerance</option>
+          <option value="water">Water tolerance</option>
+          <option value="fire_tol">Fire tolerance</option>
+        </select>
+      </label>
+
+      <label id="climate-wrap" style="display:none">Climate:
+        <select id="climate">
+          <option value="CHELSA_bio1">Mean temperature</option>
+          <option value="CHELSA_bio7">Temperature range</option>
+          <option value="CHELSA_bio11">Temperature coldest quarter</option>
+          <option value="CHELSA_bio12">Precipitation</option>
+          <option value="CHELSA_bio15">Precipitation seasonality</option>
+          <option value="CHELSA_bio17">Precipitation driest quarter</option>
+          <option value="CHELSA_bio19">Precipitation coldest quarter</option>
+          <option value="CHELSA_bio9">Mean temperature driest quarter</option>
+        </select>
+      </label>
+
+      <label id="colour-wrap" style="display:none">Colour mode:
+        <select id="colourmode">
+          <option value="raw" selected>Raw (low→high)</option>
+          <option value="z">Z-score (μ=0)</option>
+        </select>
+      </label>
+
+      <label id="delta-wrap" style="display:none">
+        <input id="delta" type="checkbox"> Δ vs current
+      </label>
+    </div>
+
+    <div id="panel">
+      <div id="legend"></div>
+      <div id="cont-leg" class="legend-block" style="display:none">
+        <div class="gradient"></div>
+        <div class="legend-row"><span id="minv">min</span><span id="midv"></span><span id="maxv">max</span></div>
+      </div>
+      <div class="mono" id="hint" style="margin-top:10px">Hover or click a plot for details.</div>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

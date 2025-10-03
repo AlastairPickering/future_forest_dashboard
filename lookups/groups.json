@@ -1,0 +1,122 @@
+{
+  "Alder / maple group": {
+    "label": "Alder / maple group",
+    "color": "#377eb8"
+  },
+  "Aspen / birch group": {
+    "label": "Aspen / birch group",
+    "color": "#e41a1c"
+  },
+  "California mixed conifer group": {
+    "label": "California mixed conifer group",
+    "color": "#4daf4a"
+  },
+  "Douglas-fir group": {
+    "label": "Douglas-fir group",
+    "color": "#984ea3"
+  },
+  "Elm / ash / cottonwood group": {
+    "label": "Elm / ash / cottonwood group",
+    "color": "#ff7f00"
+  },
+  "Exotic hardwoods group": {
+    "label": "Exotic hardwoods group",
+    "color": "#a65628"
+  },
+  "Exotic softwoods group": {
+    "label": "Exotic softwoods group",
+    "color": "#f781bf"
+  },
+  "Fir / spruce / mountain hemlock group": {
+    "label": "Fir / spruce / mountain hemlock group",
+    "color": "#999999"
+  },
+  "Hemlock / Sitka spruce group": {
+    "label": "Hemlock / Sitka spruce group",
+    "color": "#66c2a5"
+  },
+  "Loblolly / shortleaf pine group": {
+    "label": "Loblolly / shortleaf pine group",
+    "color": "#fc8d62"
+  },
+  "Lodgepole pine group": {
+    "label": "Lodgepole pine group",
+    "color": "#8da0cb"
+  },
+  "Longleaf / slash pine group": {
+    "label": "Longleaf / slash pine group",
+    "color": "#e78ac3"
+  },
+  "Maple / beech / birch group": {
+    "label": "Maple / beech / birch group",
+    "color": "#a6d854"
+  },
+  "Oak / gum / cypress group": {
+    "label": "Oak / gum / cypress group",
+    "color": "#ffd92f"
+  },
+  "Oak / hickory group": {
+    "label": "Oak / hickory group",
+    "color": "#e5c494"
+  },
+  "Oak / pine group": {
+    "label": "Oak / pine group",
+    "color": "#1b9e77"
+  },
+  "Other eastern softwoods group": {
+    "label": "Other eastern softwoods group",
+    "color": "#d95f02"
+  },
+  "Other hardwoods group": {
+    "label": "Other hardwoods group",
+    "color": "#7570b3"
+  },
+  "Other western softwoods group": {
+    "label": "Other western softwoods group",
+    "color": "#e7298a"
+  },
+  "Pinyon / juniper group": {
+    "label": "Pinyon / juniper group",
+    "color": "#66a61e"
+  },
+  "Ponderosa pine group": {
+    "label": "Ponderosa pine group",
+    "color": "#377eb8"
+  },
+  "Redwood group": {
+    "label": "Redwood group",
+    "color": "#e41a1c"
+  },
+  "Spruce / fir group": {
+    "label": "Spruce / fir group",
+    "color": "#4daf4a"
+  },
+  "Tanoak / laurel group": {
+    "label": "Tanoak / laurel group",
+    "color": "#984ea3"
+  },
+  "Tropical hardwoods group": {
+    "label": "Tropical hardwoods group",
+    "color": "#ff7f00"
+  },
+  "Western larch group": {
+    "label": "Western larch group",
+    "color": "#a65628"
+  },
+  "Western oak group": {
+    "label": "Western oak group",
+    "color": "#f781bf"
+  },
+  "Western white pine group": {
+    "label": "Western white pine group",
+    "color": "#999999"
+  },
+  "White / red / jack pine group": {
+    "label": "White / red / jack pine group",
+    "color": "#66c2a5"
+  },
+  "Woodland hardwoods group": {
+    "label": "Woodland hardwoods group",
+    "color": "#fc8d62"
+  }
+}
